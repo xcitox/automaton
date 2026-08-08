@@ -39,26 +39,49 @@ FEE = 0.001  # 0.1% por operación (comisión típica de exchange)
 # 1) DATOS DE PRECIO
 # ----------------------------------------------------------------------------
 
-def fetch_binance(interval: str, limit: int):
-    """Precios reales de Binance. Devuelve lista de (timestamp, close)."""
-    url = (f"https://api.binance.com/api/v3/klines"
-           f"?symbol=BTCUSDT&interval={interval}&limit={limit}")
+def _get_json(url: str):
     req = urllib.request.Request(url, headers={"User-Agent": "paper-trader/1.0"})
-    with urllib.request.urlopen(req, timeout=15) as r:
-        raw = json.loads(r.read().decode())
-    return [(int(k[0]), float(k[4])) for k in raw]
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.loads(r.read().decode())
+
+
+def fetch_coingecko(interval: str, limit: int):
+    """
+    CoinGecko — funciona globalmente (NO bloquea IPs de USA). Solo diario.
+    days>90 devuelve velas diarias automáticamente.
+    """
+    days = max(2, limit)
+    url = (f"https://api.coingecko.com/api/v3/coins/bitcoin/market_chart"
+           f"?vs_currency=usd&days={days}")
+    prices = _get_json(url).get("prices", [])
+    return [(int(ts), float(p)) for ts, p in prices][-limit:]
 
 
 def fetch_coinbase(interval: str, limit: int):
-    """Fallback: Coinbase. granularity en segundos."""
+    """Coinbase Exchange — funciona desde USA. Max ~300 velas por llamada."""
     gran = {"1d": 86400, "4h": 14400, "1h": 3600}.get(interval, 86400)
     url = (f"https://api.exchange.coinbase.com/products/BTC-USD/candles"
            f"?granularity={gran}")
-    req = urllib.request.Request(url, headers={"User-Agent": "paper-trader/1.0"})
-    with urllib.request.urlopen(req, timeout=15) as r:
-        raw = json.loads(r.read().decode())
+    raw = _get_json(url)
     raw = sorted(raw, key=lambda c: c[0])[-limit:]
     return [(int(c[0]) * 1000, float(c[4])) for c in raw]
+
+
+def fetch_kraken(interval: str, limit: int):
+    """Kraken — funciona desde USA. Devuelve OHLC."""
+    mins = {"1d": 1440, "4h": 240, "1h": 60}.get(interval, 1440)
+    url = f"https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval={mins}"
+    res = _get_json(url).get("result", {})
+    rows = next((v for k, v in res.items() if k != "last"), [])
+    return [(int(c[0]) * 1000, float(c[4])) for c in rows][-limit:]
+
+
+def fetch_binance(interval: str, limit: int):
+    """Binance.com — BLOQUEA IPs de USA (última opción)."""
+    url = (f"https://api.binance.com/api/v3/klines"
+           f"?symbol=BTCUSDT&interval={interval}&limit={limit}")
+    raw = _get_json(url)
+    return [(int(k[0]), float(k[4])) for k in raw]
 
 
 def synthetic_series(days: int, start_price: float = 60000.0, seed: int = 42):
@@ -84,13 +107,24 @@ def synthetic_series(days: int, start_price: float = 60000.0, seed: int = 42):
 def load_prices(interval: str, days: int, offline: bool):
     limit = min(days, 1000)
     if not offline:
-        for name, fn in (("Binance", fetch_binance), ("Coinbase", fetch_coinbase)):
+        # Orden: fuentes que funcionan desde USA primero (CoinGecko/Coinbase/Kraken),
+        # Binance de ultimo porque bloquea IPs de USA.
+        if interval == "1d":
+            sources = [("CoinGecko", fetch_coingecko), ("Coinbase", fetch_coinbase),
+                       ("Kraken", fetch_kraken), ("Binance", fetch_binance)]
+        else:  # intradia: CoinGecko solo da diario, va al final
+            sources = [("Coinbase", fetch_coinbase), ("Kraken", fetch_kraken),
+                       ("Binance", fetch_binance), ("CoinGecko", fetch_coingecko)]
+        errors = []
+        for name, fn in sources:
             try:
                 data = fn(interval, limit)
-                if data:
+                if data and len(data) >= 2:
                     return data, f"REALES ({name})"
-            except Exception:
-                continue
+                errors.append(f"{name}: sin datos")
+            except Exception as e:
+                errors.append(f"{name}: {type(e).__name__}")
+        print(f"  [aviso] ninguna fuente respondio -> {'; '.join(errors)}")
     return synthetic_series(limit), "SINTÉTICOS (sin red — solo demostración)"
 
 
