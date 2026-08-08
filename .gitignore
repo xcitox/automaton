@@ -1,5 +1,6 @@
 node_modules
 dist
+scratchpad
 .env
 *.log
 .DS_Store
