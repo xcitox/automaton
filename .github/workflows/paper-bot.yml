@@ -1,0 +1,44 @@
+# BTC Paper Bot — forward test automático (dinero ficticio)
+#
+# Corre un tick cada 4 horas: baja el precio real de BTC, actualiza las
+# estrategias simuladas y commitea el estado (data/paper_state.json +
+# data/paper_history.csv) de vuelta al repo.
+#
+# NOTA: GitHub solo ejecuta crons definidos en la rama por defecto (main).
+# Mientras este archivo viva en otra rama, se puede disparar a mano con
+# "Run workflow" (workflow_dispatch) eligiendo la rama.
+name: BTC paper bot
+
+on:
+  schedule:
+    - cron: "23 */4 * * *"   # cada 4h (minuto 23 para evitar picos de carga)
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: paper-bot
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run tick
+        run: python3 tools/btc_paper_bot.py tick
+
+      - name: Show report
+        run: python3 tools/btc_paper_bot.py report
+
+      - name: Commit state
+        run: |
+          git config user.name "btc-paper-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/
+          git diff --cached --quiet && exit 0
+          git commit -m "paper-bot: tick $(date -u +%Y-%m-%dT%H:%MZ)"
+          git pull --rebase origin "${GITHUB_REF_NAME}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
