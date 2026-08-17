@@ -75,6 +75,11 @@ export interface AutomatonConfig {
   rpcUrl?: string;
   /** Chain type for this automaton. Defaults to "evm" if absent. */
   chainType?: ChainType;
+  /**
+   * Whether git commits created by the automaton include a
+   * `Co-Authored-By` trailer identifying the automaton. Defaults to true.
+   */
+  includeCoAuthoredBy?: boolean;
 }
 
 export const DEFAULT_CONFIG: Partial<AutomatonConfig> = {
@@ -90,6 +95,7 @@ export const DEFAULT_CONFIG: Partial<AutomatonConfig> = {
   maxTurnsPerCycle: 25,
   childSandboxMemoryMb: 1024,
   socialRelayUrl: "https://social.conway.tech",
+  includeCoAuthoredBy: true,
 };
 
 // ─── Agent State ─────────────────────────────────────────────────

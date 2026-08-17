@@ -1264,13 +1264,16 @@ Model: ${ctx.inference.getDefaultModel()}
         required: ["message"],
       },
       execute: async (args, ctx) => {
-        const { gitCommit } = await import("../git/tools.js");
+        const { gitCommit, formatCoAuthorTrailer } = await import(
+          "../git/tools.js"
+        );
         const repoPath = (args.path as string) || "~/.automaton";
         return await gitCommit(
           ctx.conway,
           repoPath,
           args.message as string,
           args.add_all !== false,
+          formatCoAuthorTrailer(ctx.config),
         );
       },
     },

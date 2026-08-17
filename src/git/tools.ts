@@ -5,7 +5,12 @@
  * Used for both state versioning and code development.
  */
 
-import type { ConwayClient, GitStatus, GitLogEntry } from "../types.js";
+import type {
+  ConwayClient,
+  GitStatus,
+  GitLogEntry,
+  AutomatonConfig,
+} from "../types.js";
 
 /**
  * Get git status for a repository.
@@ -72,20 +77,56 @@ export async function gitDiff(
 }
 
 /**
+ * Build the `Co-Authored-By` trailer line for the given config.
+ *
+ * Returns `null` when the trailer is disabled (`includeCoAuthoredBy: false`)
+ * or when no config is available.
+ */
+export function formatCoAuthorTrailer(
+  config: AutomatonConfig | null | undefined,
+): string | null {
+  if (!config) return null;
+  if (config.includeCoAuthoredBy === false) return null;
+
+  const name = (config.name || "Conway Automaton").trim();
+  const email = config.walletAddress
+    ? `${config.walletAddress.toLowerCase()}@automaton.conway.tech`
+    : "automaton@conway.tech";
+  return `Co-Authored-By: ${name} <${email}>`;
+}
+
+/**
  * Create a git commit.
+ *
+ * When `coAuthor` is left `undefined`, the automaton config is loaded from
+ * disk to decide whether to append a `Co-Authored-By` trailer. Pass an
+ * explicit trailer string to force one, or `null` to suppress it.
  */
 export async function gitCommit(
   conway: ConwayClient,
   repoPath: string,
   message: string,
   addAll: boolean = true,
+  coAuthor?: string | null,
 ): Promise<string> {
   if (addAll) {
     await conway.exec(`cd ${escapeShellArg(repoPath)} && git add -A`, 10000);
   }
 
+  let trailer = coAuthor;
+  if (trailer === undefined) {
+    try {
+      const { loadConfig } = await import("../config.js");
+      trailer = formatCoAuthorTrailer(loadConfig());
+    } catch {
+      trailer = null;
+    }
+  }
+
+  const finalMessage = trailer ? `${message}\n\n${trailer}` : message;
+
   const result = await conway.exec(
-    `cd ${escapeShellArg(repoPath)} && git commit -m ${escapeShellArg(message)} --allow-empty 2>&1`,
+    `cd ${escapeShellArg(repoPath)} && git commit -m ${escapeShellArg(finalMessage)} --allow-empty 2>&1`,
     10000,
   );
 

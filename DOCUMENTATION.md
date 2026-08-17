@@ -299,6 +299,7 @@ Configuration is stored at `~/.automaton/automaton.json`.
   "version": "0.1.0",
   "maxChildren": 3,                             // Max child automatons
   "socialRelayUrl": "https://social.conway.tech",
+  "includeCoAuthoredBy": true,                  // Add Co-Authored-By trailer to git commits
 
   // Financial safety
   "treasuryPolicy": {
